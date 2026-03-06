@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Kalóz Amőba</title>
+<style>
+/* --- ALAPSTÍLUS --- */
+body {
+    font-family: 'Trebuchet MS', sans-serif;
+    background: radial-gradient(circle at top, rgba(27,59,90,0.85), rgba(11,30,45,0.95)),
+                repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0 2px, transparent 2px 6px);
+    color: #f5f5f5;
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+}
+
+.status {
+    text-align: center;
+    font-size: clamp(16px, 5vw, 22px);
+    padding: 15px;
+    font-weight: bold;
+    min-height: 60px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+}
+.status.red { background: #8b0000; color: #fff; }
+.status.black { background: #000; color: #fff; }
+.status.gold { background: linear-gradient(135deg, #ffd700, #c9a24d); color: #102a40; }
+
+.board-wrapper {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 15px;
+    padding: 10px;
+    flex: 1;
+}
+
+@media (min-width: 900px) { .board-wrapper { flex-direction: row; align-items: flex-start; } }
+
+.side-panel { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; width: 100%; max-width: 500px; }
+@media (min-width: 900px) { .side-panel { display: flex; flex-direction: column; width: 180px; } }
+
+.gold-btn {
+    background: linear-gradient(135deg, gold, #c9a24d);
+    color: #102a40;
+    font-weight: bold;
+    padding: 12px 5px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-size: clamp(10px, 3vw, 14px);
+    text-align: center;
+}
+
+.board {
+    --gap: 5px;
+    --board-w: min(95vw, 550px);
+    --cell-size: calc((var(--board-w) - (8 * var(--gap))) / 7);
+    display: grid;
+    grid-template-columns: repeat(7, var(--cell-size));
+    gap: var(--gap);
+    background: rgba(0,0,0,0.3);
+    padding: 10px;
+    border-radius: 12px;
+    border: 2px solid gold;
+}
+
+.cell { width: var(--cell-size); height: var(--cell-size); position: relative; cursor: pointer; }
+.face {
+    position: absolute;
+    inset: 0;
+    border-radius: 4px;
+    border: 1px solid #c9a24d;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    background: linear-gradient(135deg, #1e4f73, #163955);
+    font-size: calc(var(--cell-size) * 0.6);
+}
+.face.x { color: #ff2a2a; }
+.face.o { color: #000; }
+.face.locked { opacity: 0.7; font-size: calc(var(--cell-size) * 0.5); }
+.cell.win .face { box-shadow: 0 0 20px 8px gold; border: 3px solid white; animation: pulse 1.5s infinite; z-index: 10; }
+
+/* --- ADAPTÍV POPUP MÓDOSÍTÁSOK --- */
+.card-overlay {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.85);
+    z-index: 2000;
+    perspective: 1000px;
+    padding: 20px; /* Hogy mobilon ne érjen a széléhez */
+}
+.card-inner {
+    width: min(90vw, 400px);
+    position: relative;
+    transform-style: preserve-3d;
+    transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    display: flex; /* Kell az adaptív magassághoz */
+}
+.card-side {
+    position: relative; /* Fixed helyett relative, hogy a tartalom feszítse */
+    width: 100%;
+    backface-visibility: hidden;
+    border-radius: 15px;
+    border: 3px solid gold;
+    display: flex;
+    flex-direction: column;
+    padding: 25px;
+    text-align: center;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    /* NINCS FIXED MAGASSÁG ÉS NINCS OVERFLOW */
+}
+.card-front { background: #1b3b5a; color: white; }
+.card-back { 
+    background: linear-gradient(135deg, #d4b26a, #f1e0b0); 
+    color: #1b1b1b; 
+    transform: rotateY(180deg); 
+    position: absolute; 
+    top: 0; 
+    left: 0; 
+    height: 100%; /* A hátlap kövesse az előlap magasságát */
+    box-sizing: border-box;
+}
+
+.task-title { font-weight: bold; font-size: 20px; text-decoration: underline; margin-bottom: 15px; color: gold; }
+.task-desc { font-size: 16px; line-height: 1.4; margin-bottom: 20px; }
+.task-details { font-size: 18px; font-weight: bold; margin-bottom: 15px; line-height: 1.4; color: #1b1b1b; }
+.timer-display { font-size: 32px; font-weight: bold; color: #8b0000; margin-bottom: 15px; }
+
+.undo-btn { position: fixed; left: 10px; bottom: 10px; background: #c96f1a; color: white; padding: 10px; border-radius: 8px; border: none; cursor: pointer; }
+.exit-mode-btn { position: fixed; top: 80px; right: 10px; background: #b22222; color: white; padding: 12px; border-radius: 8px; border: none; display: none; z-index: 1500; cursor: pointer; }
+
+.team-select-btn {
+    background: #e0e0e0; font-size: 24px; width: 60px; height: 60px; border-radius: 12px; border: 3px solid #c9a24d; cursor: pointer; font-weight: bold;
+}
+</style>
+</head>
+<body>
+
+<div class="status" id="status"></div>
+
+<div class="board-wrapper">
+  <div class="side-panel">
+    <button class="gold-btn" id="secondChanceBtn">Második esély</button>
+    <button class="gold-btn" id="islandBtn">Lakhatatlan sziget</button>
+    <button class="gold-btn" id="sinkBtn">Süllyesztés</button>
+    <button class="gold-btn" id="betrayBtn">Árulás</button>
+  </div>
+  <div class="board" id="board"></div>
+</div>
+
+<div class="card-overlay" id="cardOverlay">
+  <div class="card-inner" id="cardInner">
+    <div class="card-side card-front">
+      <div class="task-title" id="frontType"></div>
+      <div class="task-desc" id="frontDesc"></div>
+      <button class="gold-btn" id="readyBtn" style="width:100%; padding: 15px; font-size: 18px; margin-top: auto;">Tovább!</button>
+    </div>
+    <div class="card-side card-back">
+      <div style="flex-grow:1; display:flex; flex-direction:column; justify-content:center;">
+        <div class="task-details" id="backDetails"></div>
+        <div class="timer-display" id="taskTimer"></div>
+      </div>
+      <div style="display:flex; gap:10px; width:100%; margin-top: auto;">
+        <button id="successBtn" style="background:green; color:white; border:none; padding:15px; flex:1; border-radius:8px; font-weight:bold; cursor:pointer;">Siker</button>
+        <button id="failBtn" style="background:red; color:white; border:none; padding:15px; flex:1; border-radius:8px; font-weight:bold; cursor:pointer;">Hiba</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-overlay" id="teamSelectOverlay">
+    <div style="background:#1b3b5a; padding:25px; border-radius:15px; text-align:center; border:2px solid gold; width: 300px;">
+        <p id="teamSelectTitle" style="margin-bottom:20px; font-weight:bold; color:white;"></p>
+        <div style="display:flex; gap:20px; justify-content:center;">
+            <button id="btnX" class="team-select-btn" style="color:#ff2a2a;">X</button>
+            <button id="btnO" class="team-select-btn" style="color:#000;">O</button>
+        </div>
+        <button id="teamCancel" style="margin-top:20px; background:none; color:#ccc; border:none; text-decoration:underline; cursor:pointer;">Mégse</button>
+    </div>
+</div>
+
+<button class="exit-mode-btn" id="exitModeBtn">KILÉPÉS A FUNKCIÓBÓL</button>
+<button class="undo-btn" id="undoBtn">VISSZAVONÁS</button>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // FIX KEVERT LISTA
+    const rawTasks = [
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó (támadó), soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Mondjatok felváltva polindrom szavakat (visszafelé is értelmes), akinél lejár a visszaszámláló az a vesztes. A támadó kezd.;90",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Római istenek - 5;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Pörgessetek meg egy-egy kalózérmét, akinek tovább pörög, az a nyertes..;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;K betűvel kezdődő szó - 20;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni az érzelmet, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: UNDOR;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó (támadó), soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Mondjatok felváltva gabonákat, akinél lejár a visszaszámláló az a vesztes. A támadó kezd.;90",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Nobel díjas - 5;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni a szót, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: MAJOM;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Vegyetek elő egy-egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória ebben kell a lehető legtöbb megoldást leírni ÖNÁLLÓAN a rendelkezésre álló idő alatt!.;Folyók;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, akinek egy kalózérmét bele kell pöccinteni (nem dobni) a pohárba, ami 1 méterre egy asztalon lesz tőle. Vegyétek ki a poharat a zsákból, majd állítsátok fel a poharat egy asztalon és töltsetek bele egy kis folyadékot, hogy legyen stabilitása. Ha készen álltok nyomjatok a gombra és indul a 60 másodperc!;Hajrá!;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Az nyer, aki több szabályos fekvőtámaszt tud csinálni.;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Zenei stílus - 12;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni a szót, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: FLAMINGÓ;no timer",
+        "Tengeri Vihar;Mindenki cseréljen helyet! A feladat: mondj 5 tengeri állatot 10 mp alatt!;Sikerült?;10",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó (támadó), soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Mondjatok felváltva kétértelmű szavakat, akinél lejár a visszaszámláló az a vesztes. A támadó kezd.;90",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Görög istenek - 5;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Vegyetek elő egy-egy lufit a zsákból, az nyer aki hamarabb kipukkasztja fújással.;no timer",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, akinek 60 másodpercig egyensúlyozni kell egy kanalat az orrán. A kanalat vegyétek ki előre a zsákból. Ha készen álltok nyomjatok a gombra és indul a 60 másodperc!;Hajrá!;60",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Rímel a “csiga” szóra - 5;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Jelöljetek ki egy kb. 4 méter hosszú pályát. Az nyer, aki ezen gyorsabban végigér úgy, hogy két evőpálcikával egy kézben tart egy pingpong labdát és fél lábon ugrálva halad.;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Állat - 20;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni az érzelmet, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: KÍVÁNCSISÁG;no timer",
+        "Néma csapatmunka;Minden csapattag készüljön fel ehhez. A gomb lenyomása után megjelenik egy feladat, amit együtt kell teljesítenetek NÉMÁN.;Álljatok sorba cipőméret szerint!;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Vegyetek elő egy-egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória ebben kell a lehető legtöbb megoldást leírni ÖNÁLLÓAN a rendelkezésre álló idő alatt!.;Forma1 pilóták;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki teljesíti a feladatot és vegyétek magatokhoz a poharat a zsákból, valmint töltsétek fel bármilyen folyadékot a feléig. Ha készen álltok nyomjatok a gombra, kiderül a feladat és indul is a 60 másodperc!;Forgass meg egy poharat úgy a tengelye körül kétszer, hogy közben nem engeded el vagy módosítasz a fogásodon és a pohárba lévő folyadék nem borulhat ki!;60",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Rímel a “ágyú” szóra - 5;60",
+        "Néma csapatmunka;Minden csapattag készüljön fel ehhez. A gomb lenyomása után megjelenik egy feladat, amit együtt kell teljesítenetek NÉMÁN.;Álljatok sorba életkor szerint!;no timer",
+        "Extravagáns;Fizessetek 5 érmét, hogy megkapjátok ezt a mezőt. Ha ezzel nyernétek meg, akkor 10 érmét kell fizetni. Nem kötelező a fizetség, de akkor nem rakhattok jelölőt.;Kifizettétek?;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Vegyétek elő a dobókockát a zsákból. Felváltva dobjon a két játékos, de mielőtt dob a másik játékos mond egy számot. Az nyer, aki a nagyobbat dobta, kivéve, ha a másik játékos eltalálta az ellenfele számát, mert akkor újra kell dobni mindkettőjüknek. A támadó kezd.;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Festő - 7;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni a szót, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: RÉSZEG;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó (támadó), soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Mondjatok felváltva prím számokat, akinél lejár a visszaszámláló az a vesztes. A támadó kezd.;90",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Madár - 5;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, akinek 5 kalózérmét kell a kézfejre tennie majd elkapni őket ugyan azzal a kezével, anélkül, hogy leesnének. A teljesítésre 3 próbálkozása lesz.;Hajrá!;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Vegyetek elő egy-egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória ebben kell a lehető legtöbb megoldást leírni ÖNÁLLÓAN a rendelkezésre álló idő alatt!.;Ehető gombák;60",
+        "Néma csapatmunka;Minden csapattag készüljön fel ehhez. A gomb lenyomása után megjelenik egy feladat, amit együtt kell teljesítenetek NÉMÁN és időre.;Álljatok sorba a vezetéknevetek kezdőbetűje szerint!;60",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;T-vel kezdődő és g-re végződő szó - 3;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni a szót, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: KÖRHINTA;no timer",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Vegyetek elő egy-egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória ebben kell a lehető legtöbb megoldást leírni ÖNÁLLÓAN a rendelkezésre álló idő alatt!.;Autómárkák;60",
+        "Kalóz Szerencse;Dobjatok a kockával, ha páros, tiéd a mező!;Sikerült?;no timer",
+        "Néma csapatmunka;Minden csapattag készüljön fel ehhez. A gomb lenyomása után megjelenik egy feladat, amit együtt kell teljesítenetek.;Számoljatok el 20-ig úgy, hogy mindenki csak számokat mondhat be, azon kívül semmit nem beszélhettek meg!;180",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Vegyétek elő egy kalózérmétl. A támadónak meg kell tippelnie, hogy a másik játékos mit fog dobni, ha eltalálja nyert is.;no timer",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, aki álljon a többiekkel szemben a képernyőnek háttal, Ő fogja kitalálni az érzelmet, amit a többiek mutogatnak, ha készen álltok nyomjatok a gombra!;A kitalálandó szó: BÁNAT;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Fa fajta - 5;60",
+        "A legénység hőse;Válasszatok ki 1 embert magatok közül, akinek a labdával bele kell találni a pohárba, ami 1,5 méterre egy asztalon lesz tőle. Vegyétek ki a poharat és a labdát a zsákból, majd állítsátok fel a poharat egy asztalon és töltsetek bele egy kis folyadékot, hogy legyen stabilitása. Ha készen álltok nyomjatok a gombra és indul a 60 másodperc!;Hajrá!;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó, soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Hajtogassatok egy-egy papírrepülőt, akié messzebb száll az nyert.;no timer",
+        "Extravagáns;Ha több kalózérmétek van, mint az ellenfélnek, akkor megkapjátok ezt a mezőt.;Megszámoltátok? És több?;no timer",
+        "Kollektív tudás;Vegyetek elő egy lapot és tollat, majd készüljetek fel. A gomb lenyomása után megjelenik egy kategória és egy szám. Írjatok legalább annyit a ketegóriába illő megoldásból a rendelkezésre álló idő alatt!.;Mitikus lények - 6;60",
+        "Összecsapás;Válasszatok ki mindkét csapatból egy-egy embert. Ők fognak megmérkőzni ebben a feladatban. A mezőt elfoglalni kívánó (támadó), soron lévő csapat csak akkor szerezheti meg a mezőt, ha legyőzi az ellenfelet. Ha megvan a két játékos kattintsatok a gombra!;Mondjatok felváltva nem európai országokat, akinél lejár a visszaszámláló az a vesztes. A támadó kezd.;90"
+    ];
+
+    const taskList = rawTasks.map(t => {
+        const p = t.split(';');
+        return {
+            type: p[0],
+            desc: p[1],
+            details: p[2],
+            timer: p[3].trim().toLowerCase() === "no timer" ? null : parseInt(p[3])
+        };
+    });
+
+    const board = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const cardOverlay = document.getElementById('cardOverlay');
+    const cardInner = document.getElementById('cardInner');
+    const exitModeBtn = document.getElementById('exitModeBtn');
+    
+    let currentPlayer = 'X';
+    let cells = Array(49).fill(null);
+    let cellLocks = Array(49).fill(null);
+    let activeIndex = null;
+    let gameOver = false;
+    let moveHistory = []; 
+    let lastFailedAttempt = null;
+    let activeMode = null;
+    let selectedTeam = null;
+    let timerInterval = null;
+
+    function updateStatus() {
+        if (gameOver) return;
+        statusEl.className = 'status ' + (currentPlayer === 'X' ? 'red' : 'black');
+        statusEl.innerText = currentPlayer === 'X' ? 'Rumoshordók Szövetségének köre' : 'Fekete Fogak Testvériségének köre';
+    }
+
+    function renderBoard() {
+        board.innerHTML = '';
+        for (let i = 0; i < 49; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell';
+            const face = document.createElement('div');
+            face.className = 'face';
+            if (cells[i]) {
+                face.innerText = cells[i];
+                face.classList.add(cells[i].toLowerCase());
+            } else if (cellLocks[i]) {
+                face.innerText = cellLocks[i].count;
+                face.classList.add(cellLocks[i].team.toLowerCase(), 'locked');
+            }
+            cell.appendChild(face);
+            cell.onclick = () => onCellClick(i);
+            board.appendChild(cell);
+        }
+    }
+
+    function checkWin(boardArray, idx, player) {
+        if(!player) return null;
+        const r = Math.floor(idx / 7), c = idx % 7;
+        const dirs = [[1,0],[0,1],[1,1],[1,-1]];
+        for (const [dr, dc] of dirs) {
+            let line = [idx];
+            for (let d = 1; d < 7; d++) {
+                const nr = r + dr*d, nc = c + dc*d, i = nr*7 + nc;
+                if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7 || boardArray[i] !== player) break;
+                line.push(i);
+            }
+            for (let d = 1; d < 7; d++) {
+                const nr = r - dr*d, nc = c - dc*d, i = nr*7 + nc;
+                if (nr < 0 || nr >= 7 || nc < 0 || nc >= 7 || boardArray[i] !== player) break;
+                line.push(i);
+            }
+            if (line.length >= 4) return line;
+        }
+        return null;
+    }
+
+    function onCellClick(index) {
+        if (gameOver) return;
+        
+        if (activeMode === 'sink') {
+            if (cells[index] === selectedTeam) {
+                cells[index] = null;
+                moveHistory.push({type:'action', action:'sink', index, player:currentPlayer, targetPlayer:selectedTeam});
+                resetMode();
+            }
+            return;
+        }
+        
+        if (activeMode === 'island') {
+            if (!cells[index] && !cellLocks[index]) {
+                cellLocks[index] = { team: selectedTeam, count: 2 };
+                moveHistory.push({type:'action', action:'island', index, player:currentPlayer, team:selectedTeam});
+                resetMode();
+            }
+            return;
+        }
+
+        if (activeMode === 'betray') {
+            const opponent = currentPlayer === 'X' ? 'O' : 'X';
+            if (cells[index] === opponent) {
+                let tempBoard = [...cells];
+                tempBoard[index] = currentPlayer;
+                if (checkWin(tempBoard, index, currentPlayer)) return; 
+                
+                cells[index] = currentPlayer;
+                moveHistory.push({type:'action', action:'betray', index, player:currentPlayer, targetPlayer:opponent});
+                resetMode();
+                nextTurn();
+            }
+            return;
+        }
+
+        const opponent = currentPlayer === 'X' ? 'O' : 'X';
+        if (cells[index] || (cellLocks[index] && cellLocks[index].team === opponent)) return;
+
+        activeIndex = index;
+        openTaskCard(index);
+    }
+
+    function openTaskCard(index) {
+        const t = taskList[index];
+        document.getElementById('frontType').innerText = t.type;
+        document.getElementById('frontDesc').innerText = t.desc;
+        document.getElementById('backDetails').innerText = t.details;
+        
+        cardInner.style.transform = 'rotateY(0deg)';
+        cardOverlay.style.display = 'flex';
+
+        document.getElementById('readyBtn').onclick = () => {
+            cardInner.style.transform = 'rotateY(180deg)';
+            clearInterval(timerInterval);
+            const timerEl = document.getElementById('taskTimer');
+            if (t.timer) {
+                let timeLeft = t.timer;
+                timerEl.innerText = timeLeft + " mp";
+                timerInterval = setInterval(() => {
+                    timeLeft--;
+                    timerEl.innerText = timeLeft + " mp";
+                    if (timeLeft <= 0) {
+                        clearInterval(timerInterval);
+                        timerEl.innerText = "IDŐ LEJÁRT!";
+                    }
+                }, 1000);
+            } else {
+                timerEl.innerText = "";
+            }
+        };
+    }
+
+    document.getElementById('successBtn').onclick = () => {
+        clearInterval(timerInterval);
+        cardOverlay.style.display = 'none';
+        cells[activeIndex] = currentPlayer;
+        cellLocks[activeIndex] = null;
+        moveHistory.push({type: 'move', index: activeIndex, player: currentPlayer, success: true});
+        
+        const winLine = checkWin(cells, activeIndex, currentPlayer);
+        if (winLine) {
+            gameOver = true;
+            renderBoard();
+            winLine.forEach(idx => board.children[idx].classList.add('win'));
+            statusEl.className = 'status gold';
+            statusEl.innerText = `🏆 ${currentPlayer === 'X' ? 'Rumoshordók Szövetsége' : 'Fekete Fogak Testvérisége'} GYŐZÖTT!`;
+        } else {
+            nextTurn();
+        }
+        activeIndex = null;
+    };
+
+    document.getElementById('failBtn').onclick = () => {
+        clearInterval(timerInterval);
+        cardOverlay.style.display = 'none';
+        lastFailedAttempt = {index: activeIndex, player: currentPlayer};
+        moveHistory.push({type: 'move', index: activeIndex, player: currentPlayer, success: false});
+        nextTurn();
+        activeIndex = null;
+    };
+
+    function nextTurn() {
+        for (let i = 0; i < 49; i++) {
+            if (cellLocks[i] && cellLocks[i].team === currentPlayer) {
+                cellLocks[i].count--;
+                if (cellLocks[i].count <= 0) cellLocks[i] = null;
+            }
+        }
+        currentPlayer = currentPlayer === 'X' ? 'O' : 'X';
+        updateStatus();
+        renderBoard();
+    }
+
+    function resetMode() {
+        activeMode = null; selectedTeam = null;
+        exitModeBtn.style.display = 'none';
+        document.getElementById('teamSelectOverlay').style.display = 'none';
+        renderBoard();
+    }
+
+    document.getElementById('islandBtn').onclick = () => { activeMode = 'island'; document.getElementById('teamSelectTitle').innerText = "Melyik csapat foglal?"; document.getElementById('teamSelectOverlay').style.display = 'flex'; };
+    document.getElementById('sinkBtn').onclick = () => { activeMode = 'sink'; document.getElementById('teamSelectTitle').innerText = "Milyen hajót süllyesszünk?"; document.getElementById('teamSelectOverlay').style.display = 'flex'; };
+    document.getElementById('betrayBtn').onclick = () => { activeMode = 'betray'; exitModeBtn.style.display = 'block'; };
+    
+    document.getElementById('btnX').onclick = () => { selectedTeam = 'X'; document.getElementById('teamSelectOverlay').style.display = 'none'; exitModeBtn.style.display = 'block'; };
+    document.getElementById('btnO').onclick = () => { selectedTeam = 'O'; document.getElementById('teamSelectOverlay').style.display = 'none'; exitModeBtn.style.display = 'block'; };
+    document.getElementById('teamCancel').onclick = resetMode;
+    exitModeBtn.onclick = resetMode;
+
+    document.getElementById('secondChanceBtn').onclick = () => {
+        if (lastFailedAttempt) {
+            currentPlayer = lastFailedAttempt.player;
+            updateStatus();
+            onCellClick(lastFailedAttempt.index);
+            lastFailedAttempt = null;
+        }
+    };
+
+    document.getElementById('undoBtn').onclick = () => {
+        if (moveHistory.length === 0) return;
+        const last = moveHistory.pop();
+        gameOver = false;
+        if (last.type === 'move') {
+            if (last.success) cells[last.index] = null;
+            currentPlayer = last.player;
+        } else {
+            if (last.action === 'sink' || last.action === 'betray') cells[last.index] = last.targetPlayer;
+            if (last.action === 'island') cellLocks[last.index] = null;
+            currentPlayer = last.player;
+        }
+        updateStatus();
+        renderBoard();
+    };
+
+    renderBoard();
+    updateStatus();
+});
+</script>
+</body>
+</html>
